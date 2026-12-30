@@ -13,14 +13,9 @@ library(lmerTest)
 # ============================================================
 # 2. IMPORT DATA & SELECT INDEPENDENT VARIABLE
 # ============================================================
-url <- "https://raw.githubusercontent.com/Hayato-Murai/Mud-Mountain-Tree-Height-VS-Flood-Effect/main/Data_Tree_Height_VS_Flood_Effects.xlsx"
+# Manually download and select the datasheet
 
-xlsx <- tempfile(fileext = ".xlsx")
-download.file(url, xlsx, mode = "wb")
-
-install.packages("readxl")  # run once if needed
-data <- readxl::read_excel(xlsx)
-unlink(temp)
+data <- read_excel(file.choose())
 
 # ============================================================
 # CHANGE ONLY THIS LINE TO SWITCH INDEPENDENT VARIABLE
@@ -219,12 +214,12 @@ tree_plot <- ggplot(
   aes(x = .data[[variable]],  y = Median_Height,color = Species  )) +
   
   # Plot-level median tree heights
-    geom_point(
+  geom_point(
     aes(size = Count),
     alpha = 0.7  ) +
   
   # Mixed-effects model regression lines
-    geom_line(
+  geom_line(
     data = prediction_data,
     aes(
       x = .data[[variable]],
@@ -237,7 +232,7 @@ tree_plot <- ggplot(
   scale_color_manual(values = species_colors  ) +
   
   # Automatically adjust X-axis to selected variable
-    scale_x_continuous(
+  scale_x_continuous(
     breaks = scales::breaks_pretty(n = 8)  ) +
   
   scale_y_continuous(
@@ -257,30 +252,30 @@ tree_plot <- ggplot(
   theme_bw(base_size = 16) +
   
   theme(legend.position = "right",
-    
-    # Graph title
-    plot.title = element_text(
-      size = 20,
-      face = "bold",
-      hjust = 0.5 ),
-    
-    # X and Y axis titles
-    axis.title = element_text(size = 18),
-    
-    # X and Y axis tick labels
-    axis.text = element_text(size = 14),
-    
-    # Legend titles
-    legend.title = element_text(size = 16),
-    
-    # Legend labels
-    legend.text = element_text(size = 14),
-    
-    # Panel border
-    panel.border = element_rect(
-      colour = "black",
-      fill = NA,
-      linewidth = 0.8  )  )
+        
+        # Graph title
+        plot.title = element_text(
+          size = 20,
+          face = "bold",
+          hjust = 0.5 ),
+        
+        # X and Y axis titles
+        axis.title = element_text(size = 18),
+        
+        # X and Y axis tick labels
+        axis.text = element_text(size = 14),
+        
+        # Legend titles
+        legend.title = element_text(size = 16),
+        
+        # Legend labels
+        legend.text = element_text(size = 14),
+        
+        # Panel border
+        panel.border = element_rect(
+          colour = "black",
+          fill = NA,
+          linewidth = 0.8  )  )
 
 # Display graph
 print(tree_plot)
