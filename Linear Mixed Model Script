@@ -1,0 +1,371 @@
+# ============================================================
+# 1. PACKAGES
+# ============================================================
+library(readxl)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(writexl)
+library(emmeans)
+library(lme4)
+library(lmerTest)
+
+# ============================================================
+# 2. IMPORT DATA & SELECT INDEPENDENT VARIABLE
+# ============================================================
+
+data <- read_excel("C:/Users/Hayato.Murai/Desktop/Data_Tree_Height_VS_Flood_Effects.xlsx")
+
+# ============================================================
+# CHANGE ONLY THIS LINE TO SWITCH INDEPENDENT VARIABLE
+# ============================================================
+
+# Options:
+# "max.depth"
+# "max.duration"
+# "recurrence"
+
+variable <- "max.depth"
+
+# Check that selected variable exists
+if (!variable %in% names(data)) {
+  stop(paste("Column not found:", variable))}
+
+# Set automatic axis labels
+variable_labels <- c(
+  "max.depth" = "Maximum Flood Depth",
+  "max.duration" = "Maximum Flood Duration",
+  "recurrence" = "Flood Recurrence")
+
+x_label <- if (variable %in% names(variable_labels)) {
+  unname(variable_labels[variable])} else {variable}
+
+# ============================================================
+# 3. DEFINE SPECIES COLORS
+# ============================================================
+
+species_colors <- c(
+  "Bigleaf Maple" = "gray25",
+  "Black Cottonwood" = "red",
+  "Pacific Willow" = "black",
+  "Red Alder" = "green",
+  "Sitka Spruce" = "blue",
+  "Western Red Cedar" = "gray65")
+
+# ============================================================
+# 4. FILTER SPECIES
+# ============================================================
+# Keep species occurring in at least five sampling plots
+data_filtered <- data %>%
+  filter(
+    !is.na(Tree.Height),
+    !is.na(.data[[variable]]),
+    !is.na(Species),
+    !is.na(Plot.ID)
+  ) %>%
+  group_by(Species) %>%
+  filter(n_distinct(Plot.ID) >= 5) %>%
+  ungroup() %>%
+  mutate(
+    Species = factor(Species),
+    Plot.ID = factor(Plot.ID)
+  ) %>%
+  droplevels()
+
+# Ensure selected variable is numeric
+if (!is.numeric(data_filtered[[variable]])) {
+  stop("Selected variable must be numeric.")}
+
+# Check sample sizes
+
+data_filtered %>%
+  group_by(Species) %>%
+  summarise(
+    Trees = n(),
+    Plots = n_distinct(Plot.ID),
+    .groups = "drop"
+  ) %>%
+  print()
+
+# ============================================================
+# 5. CALCULATE PLOT-LEVEL MEDIAN HEIGHTS
+# ============================================================
+
+plot_summary <- data_filtered %>%
+  group_by(
+    Plot.ID,
+    Species,
+    .data[[variable]]
+  ) %>%
+  summarise(
+    Median_Height = median(Tree.Height, na.rm = TRUE),
+    Count = n(),
+    .groups = "drop"  )
+
+# ============================================================
+# 6. FIT LINEAR MIXED-EFFECTS MODEL
+# ============================================================
+
+# Sum-to-zero contrasts for Type III ANOVA
+
+contrasts(data_filtered$Species) <- contr.sum(
+  nlevels(data_filtered$Species))
+
+# Create model formula dynamically
+
+model_formula <- as.formula(
+  paste0( "Tree.Height ~ `", variable, "` * Species + (1 | Plot.ID)"))
+
+# Fit mixed-effects model
+
+model_flood <- lmerTest::lmer(
+  formula = model_formula,
+  data = data_filtered,
+  REML = TRUE)
+
+# View model summary
+
+summary(model_flood)
+
+# ============================================================
+# 7. TYPE III ANOVA
+# ============================================================
+
+# Kenward-Roger degrees of freedom
+
+anova_results <- anova(
+  model_flood,
+  type = 3,
+  ddf = "Kenward-Roger")
+
+print(anova_results)
+
+# ============================================================
+# 8. CALCULATE SPECIES-SPECIFIC SLOPES
+# ============================================================
+
+flood_slopes <- emtrends(
+  model_flood,
+  ~ Species,
+  var = variable)
+
+# Slopes, confidence intervals and p-values
+
+slope_summary <- summary(
+  flood_slopes,
+  infer = TRUE)
+
+print(slope_summary)
+
+# ============================================================
+# 9. HOLM ADJUSTMENT FOR MULTIPLE COMPARISONS
+# ============================================================
+
+slope_tests <- as.data.frame(
+  test(flood_slopes))
+
+slope_tests$Adjusted_P <- p.adjust(
+  slope_tests$p.value,
+  method = "holm")
+
+# Identify statistically significant relationships
+
+slope_tests$Significant <- ifelse(
+  slope_tests$Adjusted_P < 0.05,  "Yes",  "No")
+
+print(slope_tests)
+
+# ============================================================
+# 9B. PAIRWISE COMPARISONS OF SPECIES SLOPES
+# ============================================================
+
+pairwise_slopes <- pairs(
+  flood_slopes,
+  adjust = "holm")
+
+print(pairwise_slopes)
+
+# ============================================================
+# 10. GENERATE MIXED-MODEL PREDICTIONS
+# ============================================================
+
+# Create prediction sequence within each species'
+# observed range of the selected variable
+
+prediction_data <- data_filtered %>%
+  group_by(Species) %>%
+  summarise(
+    Min_Value = min(.data[[variable]], na.rm = TRUE),
+    Max_Value = max(.data[[variable]], na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(Species) %>%
+  reframe(
+    !!variable := seq(
+      first(Min_Value),
+      first(Max_Value),
+      length.out = 100  )  )
+
+# Predict tree heights using fixed effects only
+
+prediction_data$Predicted_Height <- predict(
+  model_flood,
+  newdata = prediction_data,
+  re.form = NA)
+
+# ============================================================
+# 11. CREATE GRAPH
+# ============================================================
+
+tree_plot <- ggplot(
+  plot_summary,
+  aes(x = .data[[variable]],  y = Median_Height,color = Species  )) +
+  
+  # Plot-level median tree heights
+  
+  geom_point(
+    aes(size = Count),
+    alpha = 0.7  ) +
+  
+  # Mixed-effects model regression lines
+  
+  geom_line(
+    data = prediction_data,
+    aes(
+      x = .data[[variable]],
+      y = Predicted_Height,
+      color = Species
+    ),
+    inherit.aes = FALSE,
+    linewidth = 1  ) +
+  
+  scale_color_manual(
+    values = species_colors  ) +
+  
+  # Automatically adjust X-axis to selected variable
+  
+  scale_x_continuous(
+    breaks = scales::breaks_pretty(n = 8)  ) +
+  
+  scale_y_continuous(
+    breaks = seq(0, 180, by = 15)  ) +
+  
+  labs(
+    title = paste(
+      "Tree Height vs.",
+      x_label,
+      "Grouped by Species"
+    ),
+    x = x_label,
+    y = "Median Tree Height (ft)",
+    color = "Tree Species",
+    size = "Trees per Plot"  ) +
+  
+  theme_bw(base_size = 16) +
+  
+  theme(
+    legend.position = "right",
+    
+    # Graph title
+    plot.title = element_text(
+      size = 20,
+      face = "bold",
+      hjust = 0.5
+    ),
+    
+    # X and Y axis titles
+    axis.title = element_text(size = 18),
+    
+    # X and Y axis tick labels
+    axis.text = element_text(size = 14),
+    
+    # Legend titles
+    legend.title = element_text(size = 16),
+    
+    # Legend labels
+    legend.text = element_text(size = 14),
+    
+    # Panel border
+    panel.border = element_rect(
+      colour = "black",
+      fill = NA,
+      linewidth = 0.8
+    )
+  )
+
+# Display graph
+
+print(tree_plot)
+
+# ============================================================
+# 12. EXPORT GRAPH
+# ============================================================
+
+ggsave(
+  filename = paste0(variable, "_Tree_Height_Plot.png"),
+  path = "C:/Users/Hayato.Murai/Desktop",
+  plot = tree_plot,
+  width = 10,
+  height = 6,
+  dpi = 400,
+  bg = "white"
+)
+
+# ============================================================
+# 13. EXPORT STATISTICAL RESULTS
+# ============================================================
+
+write_xlsx(
+  list(
+    Plot_Summary = plot_summary,
+    
+    Species_Slopes = as.data.frame(
+      slope_summary
+    ),
+    
+    Holm_Adjusted = slope_tests,
+    
+    Pairwise_Slopes = as.data.frame(
+      pairwise_slopes
+    ),
+    
+    ANOVA = data.frame(
+      Effect = rownames(anova_results),
+      anova_results,
+      row.names = NULL,
+      check.names = FALSE
+    )
+  ),
+  
+  path = paste0(
+    "C:/Users/Hayato.Murai/Desktop/",
+    variable,
+    "_Model_Results.xlsx"
+  )
+)
+
+# ============================================================
+# 14. MODEL DIAGNOSTICS
+# ============================================================
+
+# Residuals versus fitted values
+
+plot(model_flood)
+
+# Normal Q-Q plot
+
+qqnorm(
+  residuals(model_flood)
+)
+
+qqline(
+  residuals(model_flood)
+)
+
+# Check model singularity
+
+isSingular(model_flood)
+
+# ============================================================
+# END
+# ============================================================
