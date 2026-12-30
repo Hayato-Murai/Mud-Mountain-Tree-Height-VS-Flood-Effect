@@ -13,8 +13,12 @@ library(lmerTest)
 # ============================================================
 # 2. IMPORT DATA & SELECT INDEPENDENT VARIABLE
 # ============================================================
+url <- paste0("https://github.com/Hayato-Murai/Mud-Mountain-Tree-Height-VS-Flood-Effect/blob/7d2e83e943985e8add795a143ccc53395e72d2df/Data_Tree_Height_VS_Flood_Effects.xlsx")
 
-data <- read_excel("C:/Users/Hayato.Murai/Desktop/Data_Tree_Height_VS_Flood_Effects.xlsx")
+temp <- tempfile(fileext = ".xlsx")
+download.file(url, temp, mode = "wb")
+data <- read_excel(temp)
+unlink(temp)
 
 # ============================================================
 # CHANGE ONLY THIS LINE TO SWITCH INDEPENDENT VARIABLE
