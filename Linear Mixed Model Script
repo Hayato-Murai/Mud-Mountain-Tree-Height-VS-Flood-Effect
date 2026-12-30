@@ -13,23 +13,24 @@ library(lmerTest)
 # ============================================================
 # 2. IMPORT DATA & SELECT INDEPENDENT VARIABLE
 # ============================================================
-url <- paste0("https://github.com/Hayato-Murai/Mud-Mountain-Tree-Height-VS-Flood-Effect/Data_Tree_Height_VS_Flood_Effects.xlsx")
+url <- "https://raw.githubusercontent.com/Hayato-Murai/Mud-Mountain-Tree-Height-VS-Flood-Effect/main/Data_Tree_Height_VS_Flood_Effects.xlsx"
 
-temp <- tempfile(fileext = ".xlsx")
-download.file(url, temp, mode = "wb")
-data <- read_excel(temp)
+xlsx <- tempfile(fileext = ".xlsx")
+download.file(url, xlsx, mode = "wb")
+
+install.packages("readxl")  # run once if needed
+data <- readxl::read_excel(xlsx)
 unlink(temp)
 
 # ============================================================
 # CHANGE ONLY THIS LINE TO SWITCH INDEPENDENT VARIABLE
-# ============================================================
-
 # Options:
 # "max.depth"
 # "max.duration"
 # "recurrence"
 
 variable <- "max.depth"
+# ============================================================
 
 # Check that selected variable exists
 if (!variable %in% names(data)) {
